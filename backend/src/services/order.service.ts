@@ -1,49 +1,101 @@
+import type { OrderFulfillmentStatus, Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
+import { notFound } from "../lib/errors.js";
+import { extractPix } from "./payment-sync.service.js";
 
-export class OrderServiceError extends Error {
-  constructor(public readonly statusCode: 403 | 404, message: string) {
-    super(message);
-    this.name = "OrderServiceError";
-  }
-}
+const orderSummary = {
+  id: true,
+  orderNumber: true,
+  paymentStatus: true,
+  fulfillmentStatus: true,
+  totalAmount: true,
+  createdAt: true,
+} satisfies Prisma.OrderSelect;
 
-export async function getOrderForCustomer(orderId: string, userId: string) {
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
+const orderDetail = {
+  ...orderSummary,
+  subtotal: true,
+  shippingAmount: true,
+  discountAmount: true,
+  shippingAddressSnapshot: true,
+  paidAt: true,
+  updatedAt: true,
+  items: {
+    orderBy: { createdAt: "asc" },
     select: {
-      id: true,
-      orderNumber: true,
-      paymentStatus: true,
-      fulfillmentStatus: true,
-      totalAmount: true,
-      subtotal: true,
-      shippingAmount: true,
-      createdAt: true,
-      updatedAt: true,
-      items: {
-        orderBy: { createdAt: "asc" },
+      productId: true,
+      productName: true,
+      productSku: true,
+      unitPrice: true,
+      quantity: true,
+      lineTotal: true,
+      product: {
         select: {
-          productId: true,
-          productName: true,
-          productSku: true,
-          unitPrice: true,
-          quantity: true,
-          lineTotal: true,
-          product: {
-            select: {
-              id: true,
-              slug: true,
-              images: { orderBy: { sortOrder: "asc" }, take: 1, select: { url: true, altText: true } },
-            },
-          },
+          id: true,
+          slug: true,
+          images: { orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1, select: { url: true, altText: true } },
         },
       },
     },
+  },
+  payments: {
+    orderBy: { createdAt: "desc" },
+    take: 1,
+    select: { status: true, statusDetail: true, paymentType: true, installments: true, rawResponse: true },
+  },
+} satisfies Prisma.OrderSelect;
+
+type OrderDetailRecord = Prisma.OrderGetPayload<{ select: typeof orderDetail }>;
+
+function present(order: OrderDetailRecord) {
+  const { payments, ...rest } = order;
+  const payment = payments[0];
+  return {
+    ...rest,
+    payment: payment
+      ? {
+          status: payment.status,
+          statusDetail: payment.statusDetail,
+          paymentType: payment.paymentType,
+          installments: payment.installments,
+          // QR code do PIX enquanto o pagamento estiver aguardando.
+          pix: payment.status === "PENDING" ? extractPix(payment.rawResponse) : null,
+        }
+      : null,
+  };
+}
+
+export function listMyOrders(userId: string) {
+  return prisma.order.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, select: orderSummary });
+}
+
+export async function getOrderForCustomer(orderId: string, userId: string) {
+  // Filtrar por dono na mesma consulta evita revelar se um pedido de outra pessoa existe.
+  const order = await prisma.order.findFirst({ where: { id: orderId, userId }, select: orderDetail });
+  if (!order) throw notFound("Pedido não encontrado.");
+  return present(order);
+}
+
+// ---------- Administração ----------
+export async function adminListOrders(filter: { paymentStatus?: string; fulfillmentStatus?: string }) {
+  const orders = await prisma.order.findMany({
+    where: {
+      ...(filter.paymentStatus ? { paymentStatus: filter.paymentStatus as Prisma.EnumOrderPaymentStatusFilter["equals"] } : {}),
+      ...(filter.fulfillmentStatus
+        ? { fulfillmentStatus: filter.fulfillmentStatus as Prisma.EnumOrderFulfillmentStatusFilter["equals"] }
+        : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+    select: { ...orderDetail, user: { select: { id: true, name: true, email: true, phone: true } } },
   });
+  return orders.map(({ user, ...order }) => ({ ...present(order), user }));
+}
 
-  if (!order) throw new OrderServiceError(404, "Pedido não encontrado.");
-  const owner = await prisma.order.findFirst({ where: { id: orderId, userId }, select: { id: true } });
-  if (!owner) throw new OrderServiceError(403, "Você não tem acesso a este pedido.");
-
-  return order;
+export async function adminUpdateFulfillment(orderId: string, fulfillmentStatus: OrderFulfillmentStatus) {
+  const result = await prisma.order.updateMany({
+    where: { id: orderId },
+    data: { fulfillmentStatus, ...(fulfillmentStatus === "CANCELLED" ? { cancelledAt: new Date() } : {}) },
+  });
+  if (result.count === 0) throw notFound("Pedido não encontrado.");
 }

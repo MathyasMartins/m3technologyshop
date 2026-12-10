@@ -23,8 +23,9 @@ export const useCart = create<CartState>()(
       items: [],
       add: (product, quantity = 1) =>
         set((state) => {
+          if (product.stock <= 0) return state;
           const safeQuantity = Math.max(1, Math.floor(quantity));
-          const maxStock = product.stock > 0 ? product.stock : 99;
+          const maxStock = product.stock;
           const existing = state.items.find((item) => item.productId === product.id);
 
           if (existing) {
@@ -47,7 +48,7 @@ export const useCart = create<CartState>()(
         set((state) => ({
           items: state.items.map((item) => {
             if (item.productId !== productId) return item;
-            const maxStock = item.product.stock > 0 ? item.product.stock : 99;
+            const maxStock = Math.max(1, item.product.stock);
             return { ...item, quantity: Math.max(1, Math.min(Math.floor(quantity), maxStock)) };
           }),
         })),

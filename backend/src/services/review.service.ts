@@ -1,6 +1,9 @@
 import { OrderFulfillmentStatus, Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
-import type { CreateReviewInput } from "../validators/review.js";
+import type { z } from "zod";
+import type { createReviewSchema } from "../validators/index.js";
+
+type CreateReviewInput = z.infer<typeof createReviewSchema>;
 
 export class ReviewServiceError extends Error {
   constructor(
@@ -12,7 +15,7 @@ export class ReviewServiceError extends Error {
   }
 }
 
-const verifiedFulfillmentStatuses: OrderFulfillmentStatus[] = [OrderFulfillmentStatus.PROCESSING, OrderFulfillmentStatus.DELIVERED];
+const verifiedFulfillmentStatuses: OrderFulfillmentStatus[] = [OrderFulfillmentStatus.DELIVERED];
 
 export async function listProductReviews(productId: string) {
   const reviews = await prisma.review.findMany({
