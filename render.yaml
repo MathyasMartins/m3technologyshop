@@ -1,0 +1,29 @@
+# Blueprint do Render: API (backend/).
+# Banco PostgreSQL no Neon (região AWS us-east-2, Ohio); frontend na Vercel (frontend/vercel.json).
+services:
+  - type: web
+    name: m3-technology-api
+    runtime: node
+    plan: free
+    region: ohio
+    rootDir: backend
+    buildCommand: npx pnpm@10.4.1 install --frozen-lockfile && npx pnpm@10.4.1 run build
+    # Cria/atualiza as tabelas a partir do schema antes de subir a API.
+    # Mudanças destrutivas (que apagariam dados) fazem o db push falhar de propósito.
+    startCommand: npm run db:push && npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: JWT_SECRET
+        generateValue: true
+      # Valores abaixo são pedidos no painel ao criar o Blueprint.
+      # DATABASE_URL: URL do Neon SEM connection pooling (?sslmode=require).
+      - key: DATABASE_URL
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: MERCADOPAGO_ACCESS_TOKEN
+        sync: false
+      - key: MERCADOPAGO_WEBHOOK_SECRET
+        sync: false

@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import { getOrderForCustomer } from "../services/order.service";
+import { getOrderForCustomer } from "../services/order.service.js";
 
 export async function getMyOrder(req: Request, res: Response, next: NextFunction) {
   const userId = req.user?.id;

@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import { webhookService } from "../services/webhook.service";
+import { webhookService } from "../services/webhook.service.js";
 
 export async function mercadoPagoWebhookController(
   req: Request,

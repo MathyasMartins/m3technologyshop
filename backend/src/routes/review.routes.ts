@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { getProductReviews, postProductReview } from "../controllers/review.controller";
-import { requireAuth } from "../middlewares/auth.middleware";
+import { getProductReviews, postProductReview } from "../controllers/review.controller.js";
+import { requireAuth } from "../middlewares/auth.middleware.js";
 
 const router = Router();
 

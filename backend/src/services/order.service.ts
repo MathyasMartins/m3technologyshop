@@ -1,4 +1,4 @@
-import { prisma } from "../lib/prisma";
+import { prisma } from "../lib/prisma.js";
 
 export class OrderServiceError extends Error {
   constructor(public readonly statusCode: 403 | 404, message: string) {

@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Prisma, type PaymentStatus } from "@prisma/client";
-import { env } from "../config/env";
-import { prisma } from "../lib/prisma";
-import { mercadoPagoPayment } from "../lib/mercado-pago";
+import { env } from "../config/env.js";
+import { prisma } from "../lib/prisma.js";
+import { mercadoPagoPayment } from "../lib/mercado-pago.js";
 
 function parseSignature(header: string) {
   const values = Object.fromEntries(

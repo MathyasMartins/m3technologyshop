@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
-import { processPaymentSchema } from "../validators/payment";
-import { paymentService } from "../services/payment.service";
+import { processPaymentSchema } from "../validators/payment.js";
+import { paymentService } from "../services/payment.service.js";
 
 export async function processPaymentController(
   req: Request,

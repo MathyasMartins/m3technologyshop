@@ -1,11 +1,11 @@
 import express, { type ErrorRequestHandler } from "express";
 import cors from "cors";
 import helmet from "helmet";
-import { env } from "./config/env";
-import paymentRoutes from "./routes/payment.routes";
-import webhookRoutes from "./routes/webhook.routes";
-import reviewRoutes from "./routes/review.routes";
-import orderRoutes from "./routes/order.routes";
+import { env } from "./config/env.js";
+import paymentRoutes from "./routes/payment.routes.js";
+import webhookRoutes from "./routes/webhook.routes.js";
+import reviewRoutes from "./routes/review.routes.js";
+import orderRoutes from "./routes/order.routes.js";
 
 const app = express();
 

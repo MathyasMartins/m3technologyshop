@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type OrderPaymentStatus, type PaymentStatus } from "@prisma/client";
-import { prisma } from "../lib/prisma";
-import { mercadoPagoPayment } from "../lib/mercado-pago";
-import type { ProcessPaymentInput } from "../validators/payment";
+import { prisma } from "../lib/prisma.js";
+import { mercadoPagoPayment } from "../lib/mercado-pago.js";
+import type { ProcessPaymentInput } from "../validators/payment.js";
 
 const paymentStatusMap: Record<string, PaymentStatus> = {
   pending: "PENDING",

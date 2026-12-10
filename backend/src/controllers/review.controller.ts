@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
-import { createReviewSchema } from "../validators/review";
-import { createProductReview, listProductReviews } from "../services/review.service";
+import { createReviewSchema } from "../validators/review.js";
+import { createProductReview, listProductReviews } from "../services/review.service.js";
 
 export async function getProductReviews(req: Request, res: Response, next: NextFunction) {
   try {

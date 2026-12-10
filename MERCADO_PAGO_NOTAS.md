@@ -10,7 +10,7 @@ Fonte: https://www.mercadopago.com.br/developers/en/docs/your-integrations/notif
 
 ## Checkout Bricks / pagamentos com cartão
 
-A documentação do Payment Brick orienta que os dados coletados no frontend sejam enviados ao endpoint de pagamentos server-side. Também informa que o header `X-Idempotency-Key` é obrigatório para evitar execução duplicada; a chave pode ser um UUID v4.
+A documentação do Payment Brick orienta que os dados coletados no frontend sejam enviados ao endpoint de pagamentos server-sidesim. Também informa que o header `X-Idempotency-Key` é obrigatório para evitar execução duplicada; a chave pode ser um UUID v4.
 
 Fonte: https://www.mercadopago.com.ar/developers/en/docs/checkout-bricks/payment-brick/payment-submission/cards
 

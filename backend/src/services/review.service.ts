@@ -1,6 +1,6 @@
 import { OrderFulfillmentStatus, Prisma } from "@prisma/client";
-import { prisma } from "../lib/prisma";
-import type { CreateReviewInput } from "../validators/review";
+import { prisma } from "../lib/prisma.js";
+import type { CreateReviewInput } from "../validators/review.js";
 
 export class ReviewServiceError extends Error {
   constructor(

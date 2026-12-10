@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { mercadoPagoWebhookController } from "../controllers/webhook.controller";
+import { mercadoPagoWebhookController } from "../controllers/webhook.controller.js";
 
 const router = Router();
 
