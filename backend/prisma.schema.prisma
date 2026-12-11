@@ -49,6 +49,11 @@ enum PaymentStatus {
   CHARGEBACK
 }
 
+enum AuthTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
 enum ContactMessageStatus {
   OPEN
   IN_PROGRESS
@@ -64,16 +69,39 @@ model User {
   phone        String?
   role         UserRole      @default(CUSTOMER)
   isActive     Boolean       @default(true)
+  emailVerifiedAt DateTime?
+  // Incrementado ao trocar/redefinir a senha: invalida todos os logins anteriores.
+  sessionVersion  Int        @default(0)
+  // Versão dos Termos de Uso / Política de Privacidade aceita no cadastro (LGPD art. 8º, §2º).
+  legalVersion    String?
+  legalAcceptedAt DateTime?
+  deletedAt       DateTime?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
   addresses    Address[]
+  authTokens   AuthToken[]
   orders       Order[]
   reviews      Review[]
   messages     ContactMessage[]
 
   @@index([role])
   @@index([createdAt])
+}
+
+// Links de uso único enviados por e-mail. Guardamos só o hash SHA-256 do token.
+model AuthToken {
+  id        String        @id @default(cuid())
+  userId    String
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
 }
 
 model Address {
@@ -126,6 +154,11 @@ model Product {
   stock          Int               @default(0)
   isActive       Boolean           @default(true)
   isFeatured     Boolean           @default(false)
+  // Medidas da embalagem, usadas na cotação de frete (Melhor Envio).
+  weightGrams    Int?
+  lengthCm       Int?
+  widthCm        Int?
+  heightCm       Int?
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 
@@ -176,6 +209,9 @@ model Order {
   currency              String                 @default("BRL")
   subtotal              Decimal                @db.Decimal(12, 2)
   shippingAmount        Decimal                @default(0) @db.Decimal(12, 2)
+  shippingServiceId     String?
+  shippingServiceName   String?
+  shippingDeliveryDays  Int?
   discountAmount        Decimal                @default(0) @db.Decimal(12, 2)
   totalAmount           Decimal                @db.Decimal(12, 2)
   customerNote          String?

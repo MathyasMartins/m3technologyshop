@@ -10,7 +10,8 @@ services:
     buildCommand: npx pnpm@10.4.1 install --frozen-lockfile && npx pnpm@10.4.1 run build
     # Cria/atualiza as tabelas a partir do schema antes de subir a API.
     # Mudanças destrutivas (que apagariam dados) fazem o db push falhar de propósito.
-    startCommand: npm run db:push && npm start
+    # NODE_ENV só no start: definido no painel, o install do build pularia as devDependencies.
+    startCommand: npm run db:push && NODE_ENV=production npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
@@ -26,4 +27,21 @@ services:
       - key: MERCADOPAGO_ACCESS_TOKEN
         sync: false
       - key: MERCADOPAGO_WEBHOOK_SECRET
+        sync: false
+      # Adicionadas depois da criação do Blueprint: cadastre no painel (Environment).
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: MELHORENVIO_TOKEN
+        sync: false
+      - key: MELHORENVIO_USER_AGENT
+        sync: false
+      - key: SHIPPING_ORIGIN_CEP
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
         sync: false

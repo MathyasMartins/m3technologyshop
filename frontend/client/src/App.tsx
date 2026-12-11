@@ -3,13 +3,18 @@ import { useEffect, useState } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, Box, ChevronLeft, ChevronRight, CircleUserRound, Headphones, LayoutGrid, LogIn, LogOut, MapPin, Minus, Menu, Package, Plus, Search, Settings, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Star, Trash2, Truck, X } from "lucide-react";
 import { Toaster, toast } from "sonner";
-import { api, fulfillmentStatusLabel, money, paymentStatusLabel, session, type Address, type Category, type Order, type OrderDetail, type Product, type Review } from "@/lib/api";
+import { api, fulfillmentStatusLabel, imageUrl, money, paymentStatusLabel, session, type Address, type Category, type Order, type OrderDetail, type Product, type Review } from "@/lib/api";
 import { cartCount, cartTotal, useCart } from "@/stores/cart";
 import { Logo } from "@/components/Logo";
 import { AddressForm, formatAddress } from "@/components/AddressForm";
 import { PixPayment } from "@/components/PixPayment";
 import { CheckoutPage } from "@/pages/CheckoutPage";
 import { AdminPage } from "@/pages/AdminPage";
+import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "@/pages/AuthPages";
+import { PrivacyPolicy, ReturnsPolicy, TermsOfUse } from "@/pages/LegalPages";
+import { AccountPrivacy } from "@/components/AccountPrivacy";
+import { EmailVerificationNotice, useCurrentUser } from "@/components/EmailVerificationNotice";
+import { LEGAL } from "@/legal/config";
 
 const HERO_IMAGE = "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1800&q=85";
 const PLACEHOLDER_IMAGE = HERO_IMAGE;
@@ -20,6 +25,12 @@ function App() {
       <Toaster position="top-right" richColors />
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/verificar-email" element={<VerifyEmailPage />} />
+        <Route path="/esqueci-senha" element={<ForgotPasswordPage />} />
+        <Route path="/redefinir-senha" element={<ResetPasswordPage />} />
+        <Route path="/privacidade" element={<StoreShell><PrivacyPolicy /></StoreShell>} />
+        <Route path="/termos" element={<StoreShell><TermsOfUse /></StoreShell>} />
+        <Route path="/trocas-e-devolucoes" element={<StoreShell><ReturnsPolicy /></StoreShell>} />
         <Route path="/" element={<StoreShell><Home /></StoreShell>} />
         <Route path="/catalogo" element={<StoreShell><Catalog /></StoreShell>} />
         <Route path="/produto/:id" element={<StoreShell><ProductDetails /></StoreShell>} />
@@ -43,6 +54,9 @@ const pageTitles: Record<string, string> = {
   "/contato": "suporte",
   "/conta": "minha conta",
   "/admin": "administração",
+  "/privacidade": "privacidade",
+  "/termos": "termos de uso",
+  "/trocas-e-devolucoes": "trocas e devoluções",
 };
 
 function StoreShell({ children }: { children: React.ReactNode }) {
@@ -104,8 +118,29 @@ function StoreShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <main>{children}</main>
+        <SiteFooter />
       </div>
     </div>
+  );
+}
+
+// Identificação do fornecedor visível em todas as páginas (Decreto nº 7.962/2013, art. 2º).
+function SiteFooter() {
+  const { company } = LEGAL;
+  return (
+    <footer className="site-footer">
+      <nav>
+        <Link to="/termos">Termos de Uso</Link>
+        <Link to="/privacidade">Política de Privacidade</Link>
+        <Link to="/trocas-e-devolucoes">Trocas e devoluções</Link>
+        <Link to="/contato">Atendimento</Link>
+      </nav>
+      <p>
+        {company.legalName} · CNPJ {company.cnpj} · {company.address}
+        <br />
+        {company.email} · {company.phone}
+      </p>
+    </footer>
   );
 }
 
@@ -128,6 +163,10 @@ function CatalogState({ products, error }: { products: Product[] | null; error: 
 function Home() {
   const { products, error } = useProducts("?limit=12");
   const [query, setQuery] = useState("");
+  const [params] = useSearchParams();
+  useEffect(() => {
+    if (params.get("conta") === "excluida") toast.success("Sua conta foi excluída. Enviamos uma confirmação para o seu e-mail.");
+  }, [params]);
   const filtered = products?.filter((p) => p.name.toLowerCase().includes(query.toLowerCase())) ?? null;
   return (
     <>
@@ -211,7 +250,7 @@ function ProductGrid({ products }: { products: Product[] }) {
 
 function ProductCard({ product }: { product: Product }) {
   const { add } = useCart();
-  const image = product.images?.[0]?.url || PLACEHOLDER_IMAGE;
+  const image = product.images?.[0]?.url ? imageUrl(product.images[0].url, 600) : PLACEHOLDER_IMAGE;
   const available = product.stock > 0;
   return (
     <article className="product-card">
@@ -255,7 +294,7 @@ function ProductDetails() {
       </section>
     );
   }
-  const image = product.images?.[0]?.url || PLACEHOLDER_IMAGE;
+  const image = product.images?.[0]?.url ? imageUrl(product.images[0].url, 1200) : PLACEHOLDER_IMAGE;
   const available = product.stock > 0;
   return (
     <section className="pdp page-section">
@@ -343,7 +382,7 @@ function CartPage() {
           <div className="cart-lines">
             {items.map((item) => (
               <div className="cart-line" key={item.productId}>
-                <img src={item.product.images?.[0]?.url || PLACEHOLDER_IMAGE} alt="" />
+                <img src={item.product.images?.[0]?.url ? imageUrl(item.product.images[0].url, 240) : PLACEHOLDER_IMAGE} alt="" />
                 <div className="cart-line-info"><span className="product-category">{item.product.categories?.[0]?.category?.name || "Tecnologia"}</span><h3>{item.product.name}</h3><span>Ref. {item.product.sku}</span></div>
                 <div className="quantity">
                   <button onClick={() => setQuantity(item.productId, item.quantity - 1)} aria-label="Diminuir"><Minus size={14} /></button>
@@ -434,7 +473,7 @@ function OrderDetailsContent() {
           <div className="order-panel-head"><div><p className="eyebrow">Itens comprados</p><h2>Confira seu pedido.</h2></div><span>{order.items.length.toString().padStart(2, "0")} itens</span></div>
           {order.items.map((item) => (
             <div className="order-item-detail" key={item.productId}>
-              <img src={item.product?.images?.[0]?.url || PLACEHOLDER_IMAGE} alt={item.product?.images?.[0]?.altText || item.productName} />
+              <img src={item.product?.images?.[0]?.url ? imageUrl(item.product.images[0].url, 240) : PLACEHOLDER_IMAGE} alt={item.product?.images?.[0]?.altText || item.productName} />
               <div className="order-item-copy"><span className="product-category">Ref. {item.productSku}</span><h3>{item.productName}</h3><p>{item.quantity} × {money(item.unitPrice)}</p></div>
               <strong>{money(item.lineTotal)}</strong>
               <OrderReviewItem productId={item.productId} productName={item.productName} canReview={delivered} />
@@ -445,7 +484,8 @@ function OrderDetailsContent() {
           <p className="eyebrow">Resumo do pedido</p>
           <div><span>Pagamento</span><strong>{paymentStatusLabel[order.paymentStatus] ?? order.paymentStatus}</strong></div>
           <div><span>Entrega</span><strong>{fulfillmentStatusLabel[order.fulfillmentStatus] ?? order.fulfillmentStatus}</strong></div>
-          <div><span>Frete</span><strong>{Number(order.shippingAmount) > 0 ? money(order.shippingAmount) : "Grátis"}</strong></div>
+          <div><span>Frete{order.shippingServiceName ? ` · ${order.shippingServiceName}` : ""}</span><strong>{Number(order.shippingAmount) > 0 ? money(order.shippingAmount) : "Grátis"}</strong></div>
+          {order.shippingDeliveryDays != null && <div><span>Prazo estimado</span><strong>até {order.shippingDeliveryDays} dias úteis após o pagamento</strong></div>}
           <div className="summary-total"><span>Total</span><strong>{money(order.totalAmount)}</strong></div>
           {address && (
             <div className="order-address">
@@ -494,6 +534,7 @@ function OrderReviewItem({ productId, productName, canReview }: { productId: str
 function Login() {
   const [register, setRegister] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [acceptTerms, setAcceptTerms] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -503,9 +544,11 @@ function Login() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const result = register ? await api.register(form) : await api.login({ email: form.email, password: form.password });
+      const result = register
+        ? await api.register({ ...form, acceptTerms, legalVersion: LEGAL.version })
+        : await api.login({ email: form.email, password: form.password });
       session.start(result.token, result.user);
-      toast.success(register ? "Conta criada" : "Login realizado");
+      toast.success(register ? `Conta criada. Enviamos um link de confirmação para ${result.user.email}.` : "Login realizado");
       navigate(next, { replace: true });
     } catch (error) {
       toast.error((error as Error).message);
@@ -527,11 +570,19 @@ function Login() {
           {register && <label>Nome completo<input required autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Como podemos chamar você?" /></label>}
           <label>E-mail<input required type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="voce@email.com" /></label>
           <label>Senha<input required type="password" minLength={register ? 8 : undefined} autoComplete={register ? "new-password" : "current-password"} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={register ? "mínimo de 8 caracteres" : "••••••••"} /></label>
+          {register ? (
+            <label className="checkbox terms-check">
+              <input type="checkbox" required checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
+              <span>Li e aceito os <Link to="/termos" target="_blank">Termos de Uso</Link> e a <Link to="/privacidade" target="_blank">Política de Privacidade</Link>.</span>
+            </label>
+          ) : (
+            <Link className="forgot-link" to="/esqueci-senha">Esqueci minha senha</Link>
+          )}
           <button className="button button-cyan full" disabled={submitting}>{submitting ? "Aguarde..." : register ? "Criar conta" : "Entrar na conta"} <ArrowRight size={16} /></button>
         </form>
         <div className="auth-switch">{register ? "Já tem uma conta?" : "Ainda não tem conta?"} <button onClick={() => setRegister(!register)}>{register ? "Entrar" : "Criar conta"}</button></div>
       </div>
-      <div className="auth-footer"><span>© {new Date().getFullYear()} M³ Technology</span><span>dados protegidos</span></div>
+      <div className="auth-footer"><span>© {new Date().getFullYear()} M³ Technology</span><Link to="/privacidade">privacidade</Link></div>
     </div>
   );
 }
@@ -544,7 +595,7 @@ function AccountContent() {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addingAddress, setAddingAddress] = useState(false);
-  const user = session.user();
+  const [user, setUser] = useCurrentUser();
   useEffect(() => {
     api.getOrders().then((data) => setOrders(data.orders)).catch(() => setOrders([]));
     api.getAddresses().then((data) => setAddresses(data.addresses)).catch(() => setAddresses([]));
@@ -567,6 +618,7 @@ function AccountContent() {
         <div><p className="eyebrow">M³ / área do cliente</p><h1>Olá, <span>{user?.name?.split(" ")[0] || "cliente"}.</span></h1></div>
         <button className="text-link" onClick={logout}><LogOut size={15} /> sair</button>
       </div>
+      <EmailVerificationNotice user={user} />
       <div className="account-grid">
         <div className="account-main">
           <div className="account-section-title"><div><p className="eyebrow">Histórico</p><h2>Seus pedidos</h2></div><span>{(orders?.length ?? 0).toString().padStart(2, "0")} registros</span></div>
@@ -594,9 +646,11 @@ function AccountContent() {
               <button className="icon-button" onClick={() => removeAddress(address.id)} aria-label="Remover endereço"><Trash2 size={15} /></button>
             </div>
           ))}
+
+          {user && <AccountPrivacy user={user} onUserChange={setUser} />}
         </div>
         <aside className="account-aside">
-          <div className="profile-card"><div className="avatar">{user?.name?.slice(0, 1) || "M"}</div><span className="eyebrow">perfil ativo</span><h3>{user?.name || "Cliente M³"}</h3><p>{user?.email}</p><div className="profile-line"><ShieldCheck size={15} /> conta protegida</div></div>
+          <div className="profile-card"><div className="avatar">{user?.name?.slice(0, 1) || "M"}</div><span className="eyebrow">perfil ativo</span><h3>{user?.name || "Cliente M³"}</h3><p>{user?.email}</p><div className="profile-line"><ShieldCheck size={15} /> {user?.emailVerifiedAt ? "e-mail confirmado" : "e-mail não confirmado"}</div></div>
           <div className="help-card"><Headphones size={20} /><p className="eyebrow">precisa de ajuda?</p><h3>Fale com o suporte M³.</h3><Link to="/contato" className="text-link light">Abrir atendimento <ArrowRight size={14} /></Link></div>
         </aside>
       </div>
@@ -636,7 +690,7 @@ function Contact() {
         <form className="contact-form" onSubmit={submit}>
           <label>Seu nome<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nome completo" /></label>
           <label>E-mail<input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="voce@email.com" /></label>
-          <label>Assunto<select required value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })}><option value="">Selecione uma opção</option><option>Sobre um produto</option><option>Meu pedido</option><option>Parceria</option><option>Outro assunto</option></select></label>
+          <label>Assunto<select required value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })}><option value="">Selecione uma opção</option><option>Sobre um produto</option><option>Meu pedido</option><option>Trocas e devoluções</option><option>Privacidade e dados pessoais</option><option>Parceria</option><option>Outro assunto</option></select></label>
           <label>Mensagem<textarea required minLength={5} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="Como podemos ajudar?" /></label>
           <button className="button button-primary" disabled={sending}>{sending ? "Enviando..." : "Enviar mensagem"} <ArrowRight size={16} /></button>
         </form>

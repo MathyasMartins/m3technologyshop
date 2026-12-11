@@ -23,6 +23,7 @@ export const session = {
     tokenStore.set(token);
     localStorage.setItem(USER_KEY, JSON.stringify(user));
   },
+  update: (user: User) => localStorage.setItem(USER_KEY, JSON.stringify(user)),
   end: () => {
     tokenStore.clear();
     localStorage.removeItem(USER_KEY);
@@ -74,9 +75,20 @@ export const api = {
 
   // Conta
   login: (body: { email: string; password: string }) => apiFetch<{ token: string; user: User }>("/auth/login", post(body)),
-  register: (body: { name: string; email: string; password: string }) =>
+  register: (body: { name: string; email: string; password: string; acceptTerms: boolean; legalVersion: string }) =>
     apiFetch<{ token: string; user: User }>("/auth/register", post(body)),
   me: () => apiFetch<User>("/auth/me"),
+  verifyEmail: (token: string) => apiFetch<{ verified: true }>("/auth/verify-email", post({ token })),
+  resendVerification: () => apiFetch<{ alreadyVerified: boolean }>("/auth/resend-verification", post({})),
+  forgotPassword: (email: string) => apiFetch<{ message: string }>("/auth/forgot-password", post({ email })),
+  resetPassword: (token: string, password: string) => apiFetch<{ message: string }>("/auth/reset-password", post({ token, password })),
+
+  // Privacidade (LGPD)
+  updateProfile: (body: { name?: string; phone?: string | null }) => apiFetch<User>("/account/profile", patch(body)),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    apiFetch<{ token: string; user: User }>("/account/password", post(body)),
+  exportData: () => apiFetch<unknown>("/account/export"),
+  deleteAccount: (password: string) => apiFetch<void>("/account/delete", post({ password })),
   getAddresses: () => apiFetch<{ addresses: Address[] }>("/addresses"),
   createAddress: (body: AddressInput) => apiFetch<Address>("/addresses", post(body)),
   deleteAddress: (id: string) => apiFetch<void>(`/addresses/${id}`, { method: "DELETE" }),
@@ -84,7 +96,7 @@ export const api = {
   getOrder: (id: string) => apiFetch<OrderDetail>(`/orders/${id}`),
 
   // Checkout
-  quote: (items: CartItemInput[]) => apiFetch<Quote>("/checkout/quote", post({ items })),
+  quote: (items: CartItemInput[], postalCode?: string) => apiFetch<Quote>("/checkout/quote", post({ items, postalCode })),
   checkout: (body: CheckoutInput) => apiFetch<CheckoutResult>("/checkout", post(body)),
 
   // Suporte
@@ -98,12 +110,20 @@ export const api = {
     updateProduct: (id: string, body: Partial<ProductInput>) => apiFetch<Product>(`/admin/products/${id}`, patch(body)),
     orders: (query = "") => apiFetch<{ orders: AdminOrder[] }>(`/admin/orders${query}`),
     updateOrder: (id: string, fulfillmentStatus: string) => apiFetch<void>(`/admin/orders/${id}`, patch({ fulfillmentStatus })),
+    uploadSignature: () => apiFetch<UploadSignature>("/admin/uploads/signature", post({})),
     messages: () => apiFetch<{ messages: ContactMessage[] }>("/admin/messages"),
     updateMessage: (id: string, status: string) => apiFetch<void>(`/admin/messages/${id}`, patch({ status })),
   },
 };
 
-export type User = { id: string; name: string; email: string; phone?: string | null; role?: "CUSTOMER" | "ADMIN" };
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string | null;
+  role?: "CUSTOMER" | "ADMIN";
+  emailVerifiedAt?: string | null;
+};
 export type Category = { id: string; name: string; slug: string };
 export type Product = {
   id: string;
@@ -118,6 +138,10 @@ export type Product = {
   isFeatured?: boolean;
   images?: { url: string; altText?: string | null }[];
   categories?: { category?: { name: string; slug?: string } }[];
+  weightGrams?: number | null;
+  lengthCm?: number | null;
+  widthCm?: number | null;
+  heightCm?: number | null;
 };
 export type Address = {
   id: string;
@@ -155,6 +179,8 @@ export type ShippingAddress = Partial<Omit<Address, "id" | "isDefault">>;
 export type OrderDetail = Order & {
   subtotal: number | string;
   shippingAmount: number | string;
+  shippingServiceName?: string | null;
+  shippingDeliveryDays?: number | null;
   updatedAt: string;
   paidAt?: string | null;
   shippingAddressSnapshot?: ShippingAddress;
@@ -166,9 +192,9 @@ export type CartItemInput = { productId: string; quantity: number };
 export type Quote = {
   items: (CartItemInput & { productName: string; productSku: string; imageUrl: string | null; unitPrice: string; lineTotal: string })[];
   subtotal: string;
-  shipping: string;
-  total: string;
+  shippingOptions: ShippingOption[] | null;
 };
+export type ShippingOption = { id: string; name: string; carrier: string; price: string; deliveryDays: number | null };
 export type CheckoutPayment =
   | {
       type: "credit_card" | "debit_card";
@@ -178,7 +204,13 @@ export type CheckoutPayment =
       payer: { email: string; identification?: { type: string; number: string } };
     }
   | { type: "bank_transfer"; methodId: "pix"; payer: { email: string; identification?: { type: string; number: string } } };
-export type CheckoutInput = { items: CartItemInput[]; addressId: string; idempotencyKey: string; payment: CheckoutPayment };
+export type CheckoutInput = {
+  items: CartItemInput[];
+  addressId: string;
+  shippingServiceId: string;
+  idempotencyKey: string;
+  payment: CheckoutPayment;
+};
 export type CheckoutResult = {
   orderId: string;
   orderNumber: string;
@@ -200,6 +232,18 @@ export type ProductInput = {
   isFeatured: boolean;
   category?: string;
   imageUrls: string[];
+  weightGrams: number | null;
+  lengthCm: number | null;
+  widthCm: number | null;
+  heightCm: number | null;
+};
+export type UploadSignature = {
+  uploadUrl: string;
+  apiKey: string;
+  signature: string;
+  timestamp: string;
+  folder: string;
+  allowed_formats: string;
 };
 export type ContactMessage = {
   id: string;
@@ -210,6 +254,16 @@ export type ContactMessage = {
   status: "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
   createdAt: string;
 };
+
+/**
+ * Imagens do Cloudinary saem otimizadas: formato automático (WebP/AVIF), qualidade automática
+ * e largura máxima. URLs de outros sites ficam como estão.
+ */
+export function imageUrl(url: string, width = 800) {
+  const marker = "/image/upload/";
+  if (!url.startsWith("https://res.cloudinary.com/") || !url.includes(marker)) return url;
+  return url.replace(marker, `${marker}f_auto,q_auto,c_limit,w_${width}/`);
+}
 
 export const money = (value: number | string) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value));

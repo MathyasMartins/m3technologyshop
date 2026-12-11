@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { ArrowRight, Clock, MapPin, Plus, ShieldCheck } from "lucide-react";
+import { ArrowRight, Clock, MapPin, Plus, ShieldCheck, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Payment, initMercadoPago } from "@mercadopago/sdk-react";
 import { api, money, session, type Address, type CheckoutPayment, type CheckoutResult, type Quote } from "@/lib/api";
 import { useCart } from "@/stores/cart";
 import { AddressForm, formatAddress } from "@/components/AddressForm";
 import { PixPayment } from "@/components/PixPayment";
+import { EmailVerificationNotice, useCurrentUser } from "@/components/EmailVerificationNotice";
 
 const PUBLIC_KEY = import.meta.env.VITE_MERCADOPAGO_PUBLIC_KEY as string | undefined;
 if (PUBLIC_KEY) initMercadoPago(PUBLIC_KEY, { locale: "pt-BR" });
@@ -39,8 +40,9 @@ function toCheckoutPayment({ paymentType, formData }: BrickSubmit, fallbackEmail
 
 export function CheckoutPage() {
   const { items, clear } = useCart();
-  const user = session.user();
+  const [user] = useCurrentUser();
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [shippingId, setShippingId] = useState("");
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [addresses, setAddresses] = useState<Address[] | null>(null);
   const [addressId, setAddressId] = useState("");
@@ -51,17 +53,27 @@ export function CheckoutPage() {
   const cartKey = items.map((item) => `${item.productId}:${item.quantity}`).join(",");
   const loggedIn = session.isLoggedIn();
 
-  // Total calculado pelo servidor (preço e estoque atuais).
+  const selectedAddress = addresses?.find((address) => address.id === addressId);
+  const postalCode = selectedAddress?.postalCode;
+
+  // Subtotal e opções de frete calculados pelo servidor (preço, estoque e CEP atuais).
   useEffect(() => {
     if (!loggedIn || !items.length || result) return;
     setQuote(null);
     setQuoteError(null);
     api
-      .quote(items.map(({ productId, quantity }) => ({ productId, quantity })))
-      .then(setQuote)
+      .quote(
+        items.map(({ productId, quantity }) => ({ productId, quantity })),
+        postalCode,
+      )
+      .then((data) => {
+        setQuote(data);
+        // Mantém a escolha se ela ainda existir; senão, sugere a opção mais barata.
+        setShippingId((current) => (data.shippingOptions?.some((option) => option.id === current) ? current : data.shippingOptions?.[0]?.id ?? ""));
+      })
       .catch((error) => setQuoteError((error as Error).message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cartKey, loggedIn]);
+  }, [cartKey, loggedIn, postalCode]);
 
   useEffect(() => {
     if (!loggedIn) return;
@@ -108,6 +120,7 @@ export function CheckoutPage() {
       const response = await api.checkout({
         items: items.map(({ productId, quantity }) => ({ productId, quantity })),
         addressId,
+        shippingServiceId: shippingId,
         idempotencyKey: idempotencyKey.current,
         payment,
       });
@@ -124,7 +137,9 @@ export function CheckoutPage() {
     }
   };
 
-  const selectedAddress = addresses?.find((address) => address.id === addressId);
+  const shipping = quote?.shippingOptions?.find((option) => option.id === shippingId);
+  const total = quote && shipping ? Number(quote.subtotal) + Number(shipping.price) : null;
+  const emailVerified = Boolean(user?.emailVerifiedAt);
 
   return (
     <section className="page-section checkout">
@@ -145,6 +160,7 @@ export function CheckoutPage() {
         </div>
       </div>
 
+      <EmailVerificationNotice user={user} reason="Para finalizar a compra, confirme seu e-mail pelo link que enviamos para" />
       <div className="checkout-layout">
         <div className="checkout-steps">
           <div className="payment-panel">
@@ -183,7 +199,32 @@ export function CheckoutPage() {
           </div>
 
           <div className="payment-panel">
-            <p className="eyebrow">02 / pagamento</p>
+            <p className="eyebrow">02 / frete</p>
+            {!selectedAddress ? (
+              <p className="muted">Escolha o endereço para calcular o frete.</p>
+            ) : quoteError ? null : !quote?.shippingOptions ? (
+              <p className="muted">Calculando frete...</p>
+            ) : !quote.shippingOptions.length ? (
+              <p className="muted">Nenhuma transportadora atende este CEP no momento. Tente outro endereço ou fale com a loja.</p>
+            ) : (
+              <div className="address-list">
+                {quote.shippingOptions.map((option) => (
+                  <label key={option.id} className={`address-option ${option.id === shippingId ? "selected" : ""}`}>
+                    <input type="radio" name="shipping" checked={option.id === shippingId} onChange={() => setShippingId(option.id)} />
+                    <Truck size={16} />
+                    <span>
+                      <strong>{[option.carrier, option.name].filter(Boolean).join(" · ")}</strong>
+                      <small>{option.deliveryDays != null ? `até ${option.deliveryDays} dias úteis após o pagamento` : "prazo informado após a confirmação"}</small>
+                    </span>
+                    <strong>{Number(option.price) > 0 ? money(option.price) : "Grátis"}</strong>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="payment-panel">
+            <p className="eyebrow">03 / pagamento</p>
             {!PUBLIC_KEY ? (
               <p className="muted">Pagamentos indisponíveis no momento. (Configure VITE_MERCADOPAGO_PUBLIC_KEY.)</p>
             ) : quoteError ? (
@@ -193,14 +234,16 @@ export function CheckoutPage() {
                   Revisar carrinho <ArrowRight size={16} />
                 </Link>
               </div>
-            ) : !quote ? (
-              <p className="muted">Calculando total...</p>
             ) : !selectedAddress ? (
               <p className="muted">Escolha ou cadastre um endereço de entrega para liberar o pagamento.</p>
+            ) : total === null ? (
+              <p className="muted">Escolha o frete para liberar o pagamento.</p>
+            ) : !emailVerified ? (
+              <p className="muted">Confirme seu e-mail para liberar o pagamento (veja o aviso acima).</p>
             ) : (
               <Payment
-                key={`${brickKey}-${quote.total}`}
-                initialization={{ amount: Number(quote.total), payer: { email: user?.email ?? "" } }}
+                key={`${brickKey}-${total.toFixed(2)}`}
+                initialization={{ amount: Number(total.toFixed(2)), payer: { email: user?.email ?? "" } }}
                 customization={{
                   paymentMethods: { creditCard: "all", debitCard: "all", bankTransfer: ["pix"], maxInstallments: 12 },
                   visual: { style: { theme: "default" } },
@@ -228,12 +271,16 @@ export function CheckoutPage() {
           {quote && (
             <>
               <div className="mini-line">
-                <span>Frete</span>
-                <strong>{Number(quote.shipping) > 0 ? money(quote.shipping) : "Grátis"}</strong>
+                <span>Subtotal</span>
+                <strong>{money(quote.subtotal)}</strong>
+              </div>
+              <div className="mini-line">
+                <span>Frete{shipping ? ` · ${[shipping.carrier, shipping.name].filter(Boolean).join(" ")}` : ""}</span>
+                <strong>{shipping ? (Number(shipping.price) > 0 ? money(shipping.price) : "Grátis") : "a calcular"}</strong>
               </div>
               <div className="summary-total">
                 <span>Total</span>
-                <strong>{money(quote.total)}</strong>
+                <strong>{total !== null ? money(total) : "—"}</strong>
               </div>
             </>
           )}

@@ -16,6 +16,8 @@ const orderDetail = {
   ...orderSummary,
   subtotal: true,
   shippingAmount: true,
+  shippingServiceName: true,
+  shippingDeliveryDays: true,
   discountAmount: true,
   shippingAddressSnapshot: true,
   paidAt: true,

@@ -3,6 +3,7 @@ import { requireAdmin, requireAuth } from "../middlewares/auth.middleware.js";
 import * as products from "../services/product.service.js";
 import * as orders from "../services/order.service.js";
 import * as contact from "../services/contact.service.js";
+import { createUploadSignature } from "../lib/cloudinary.js";
 import { messageStatusSchema, orderStatusSchema, parse, productInputSchema, productUpdateSchema } from "../validators/index.js";
 
 const router = Router();
@@ -22,6 +23,11 @@ router.post("/admin/products", async (req, res) => {
 
 router.patch("/admin/products/:id", async (req, res) => {
   res.json(await products.updateProduct(param(req, "id"), parse(productUpdateSchema, req.body)));
+});
+
+// Assinatura para o navegador enviar a imagem direto ao Cloudinary.
+router.post("/admin/uploads/signature", (_req, res) => {
+  res.json(createUploadSignature());
 });
 
 // ---------- Pedidos ----------

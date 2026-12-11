@@ -7,6 +7,7 @@ import { mercadoPagoOrders } from "../lib/mercado-pago.js";
 import { AppError, badRequest, conflict } from "../lib/errors.js";
 import type { CheckoutInput } from "../validators/index.js";
 import { extractPix, syncPaymentFromProvider, type ProviderOrder } from "./payment-sync.service.js";
+import { quoteShipping } from "./shipping.service.js";
 
 type CartItem = { productId: string; quantity: number };
 
@@ -45,22 +46,32 @@ export async function priceCart(rawItems: CartItem[]) {
       unitPrice: money(product.price),
       quantity,
       lineTotal: money(product.price.mul(quantity)),
+      weightGrams: product.weightGrams,
+      lengthCm: product.lengthCm,
+      widthCm: product.widthCm,
+      heightCm: product.heightCm,
     };
   });
 
   const subtotal = money(lines.reduce((sum, line) => sum.add(line.lineTotal), new Prisma.Decimal(0)));
-  const shipping = money(new Prisma.Decimal(env.shippingFlatAmount));
-  const total = money(subtotal.add(shipping));
-  return { lines, subtotal, shipping, total };
+  return { lines, subtotal };
 }
 
-export async function quote(items: CartItem[]) {
+/** Subtotal do carrinho e, se o CEP vier, as opções de frete para ele. */
+export async function quote(items: CartItem[], postalCode?: string) {
   const cart = await priceCart(items);
   return {
-    items: cart.lines.map((line) => ({ ...line, unitPrice: line.unitPrice.toFixed(2), lineTotal: line.lineTotal.toFixed(2) })),
+    items: cart.lines.map((line) => ({
+      productId: line.productId,
+      productName: line.productName,
+      productSku: line.productSku,
+      imageUrl: line.imageUrl,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice.toFixed(2),
+      lineTotal: line.lineTotal.toFixed(2),
+    })),
     subtotal: cart.subtotal.toFixed(2),
-    shipping: cart.shipping.toFixed(2),
-    total: cart.total.toFixed(2),
+    shippingOptions: postalCode ? await quoteShipping(postalCode, cart.lines) : null,
   };
 }
 
@@ -96,11 +107,21 @@ export async function checkout(userId: string, input: CheckoutInput) {
     return toResult(existing);
   }
 
-  const [address, cart] = await Promise.all([
+  const [user, address, cart] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { emailVerifiedAt: true } }),
     prisma.address.findFirst({ where: { id: input.addressId, userId } }),
     priceCart(input.items),
   ]);
+  if (!user.emailVerifiedAt) {
+    throw new AppError(403, "Confirme seu e-mail para finalizar a compra. Enviamos um link para a sua caixa de entrada.");
+  }
   if (!address) throw badRequest("Selecione um endereço de entrega válido.");
+
+  // O frete é recalculado aqui (nunca vem pronto do navegador).
+  const shippingOption = (await quoteShipping(address.postalCode, cart.lines)).find((option) => option.id === input.shippingServiceId);
+  if (!shippingOption) throw badRequest("A opção de frete escolhida não está mais disponível. Escolha o frete novamente.");
+  const shipping = money(new Prisma.Decimal(shippingOption.price));
+  const total = money(cart.subtotal.add(shipping));
 
   const orderNumber = `M3-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 6).toUpperCase()}`;
 
@@ -110,9 +131,12 @@ export async function checkout(userId: string, input: CheckoutInput) {
       userId,
       addressId: address.id,
       subtotal: cart.subtotal,
-      shippingAmount: cart.shipping,
+      shippingAmount: shipping,
+      shippingServiceId: shippingOption.id,
+      shippingServiceName: [shippingOption.carrier, shippingOption.name].filter(Boolean).join(" "),
+      shippingDeliveryDays: shippingOption.deliveryDays,
       discountAmount: new Prisma.Decimal(0),
-      totalAmount: cart.total,
+      totalAmount: total,
       shippingAddressSnapshot: {
         recipientName: address.recipientName,
         street: address.street,
@@ -125,12 +149,19 @@ export async function checkout(userId: string, input: CheckoutInput) {
         country: address.country,
       },
       items: {
-        create: cart.lines.map(({ imageUrl: _image, ...line }) => line),
+        create: cart.lines.map((line) => ({
+          productId: line.productId,
+          productName: line.productName,
+          productSku: line.productSku,
+          unitPrice: line.unitPrice,
+          quantity: line.quantity,
+          lineTotal: line.lineTotal,
+        })),
       },
       payments: {
         create: {
           idempotencyKey: input.idempotencyKey,
-          transactionAmount: cart.total,
+          transactionAmount: total,
           paymentType: input.payment.type,
           status: "CREATED",
         },
@@ -139,7 +170,7 @@ export async function checkout(userId: string, input: CheckoutInput) {
     include: { payments: true },
   });
   const payment = order.payments[0];
-  const amount = cart.total.toFixed(2);
+  const amount = total.toFixed(2);
 
   const paymentMethod =
     input.payment.type === "bank_transfer"
@@ -166,12 +197,16 @@ export async function checkout(userId: string, input: CheckoutInput) {
           ...(input.payment.payer.identification ? { identification: input.payment.payer.identification } : {}),
         },
         transactions: { payments: [{ amount, payment_method: paymentMethod }] },
-        items: cart.lines.map((line) => ({
-          title: line.productName.slice(0, 250),
-          unit_price: line.unitPrice.toFixed(2),
-          quantity: line.quantity,
-          external_code: line.productSku,
-        })),
+        items: [
+          ...cart.lines.map((line) => ({
+            title: line.productName.slice(0, 250),
+            unit_price: line.unitPrice.toFixed(2),
+            quantity: line.quantity,
+            external_code: line.productSku,
+          })),
+          // O frete entra como item para a soma dos itens bater com o total cobrado.
+          ...(shipping.gt(0) ? [{ title: `Frete ${shippingOption.carrier} ${shippingOption.name}`.trim().slice(0, 250), unit_price: shipping.toFixed(2), quantity: 1, external_code: "FRETE" }] : []),
+        ],
         shipment: {
           address: {
             zip_code: address.postalCode,

@@ -14,6 +14,7 @@ import {
   type ProductInput,
 } from "@/lib/api";
 import { formatAddress } from "@/components/AddressForm";
+import { ImageUploader } from "@/components/ImageUploader";
 
 type Tab = "products" | "orders" | "messages";
 
@@ -66,6 +67,10 @@ const emptyProduct: ProductInput = {
   isFeatured: false,
   category: "",
   imageUrls: [],
+  weightGrams: null,
+  lengthCm: null,
+  widthCm: null,
+  heightCm: null,
 };
 
 function toInput(product: Product): ProductInput {
@@ -81,6 +86,10 @@ function toInput(product: Product): ProductInput {
     isFeatured: product.isFeatured ?? false,
     category: product.categories?.[0]?.category?.name ?? "",
     imageUrls: product.images?.map((image) => image.url) ?? [],
+    weightGrams: product.weightGrams ?? null,
+    lengthCm: product.lengthCm ?? null,
+    widthCm: product.widthCm ?? null,
+    heightCm: product.heightCm ?? null,
   };
 }
 
@@ -167,8 +176,9 @@ function ProductsAdmin() {
 
 function ProductForm({ initial, productId, onDone }: { initial: ProductInput; productId?: string; onDone: () => void }) {
   const [form, setForm] = useState(initial);
-  const [images, setImages] = useState(initial.imageUrls.join("\n"));
+  const [images, setImages] = useState(initial.imageUrls);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const set = <K extends keyof ProductInput>(key: K, value: ProductInput[K]) => setForm((current) => ({ ...current, [key]: value }));
 
   const submit = async (e: React.FormEvent) => {
@@ -179,10 +189,7 @@ function ProductForm({ initial, productId, onDone }: { initial: ProductInput; pr
       slug: form.slug || undefined,
       category: form.category?.trim() || "",
       compareAtPrice: form.compareAtPrice || null,
-      imageUrls: images
-        .split("\n")
-        .map((url) => url.trim())
-        .filter(Boolean),
+      imageUrls: images,
     };
     try {
       if (productId) await api.admin.updateProduct(productId, payload);
@@ -236,10 +243,29 @@ function ProductForm({ initial, productId, onDone }: { initial: ProductInput; pr
         Descrição
         <textarea required rows={5} value={form.description} onChange={(e) => set("description", e.target.value)} />
       </label>
-      <label className="span-2">
-        Imagens (uma URL por linha; a primeira é a principal)
-        <textarea rows={3} value={images} onChange={(e) => setImages(e.target.value)} placeholder="https://..." />
-      </label>
+      <fieldset className="span-2 package-fields">
+        <legend>Embalagem para o frete (produto já embalado)</legend>
+        <label>
+          Peso (g)
+          <input required type="number" min="1" step="1" value={form.weightGrams ?? ""} onChange={(e) => set("weightGrams", e.target.value ? Number(e.target.value) : null)} placeholder="Ex.: 1500" />
+        </label>
+        <label>
+          Comprimento (cm)
+          <input required type="number" min="1" step="1" value={form.lengthCm ?? ""} onChange={(e) => set("lengthCm", e.target.value ? Number(e.target.value) : null)} />
+        </label>
+        <label>
+          Largura (cm)
+          <input required type="number" min="1" step="1" value={form.widthCm ?? ""} onChange={(e) => set("widthCm", e.target.value ? Number(e.target.value) : null)} />
+        </label>
+        <label>
+          Altura (cm)
+          <input required type="number" min="1" step="1" value={form.heightCm ?? ""} onChange={(e) => set("heightCm", e.target.value ? Number(e.target.value) : null)} />
+        </label>
+      </fieldset>
+      <div className="span-2">
+        <span className="field-label">Imagens (a primeira é a principal)</span>
+        <ImageUploader value={images} onChange={setImages} onUploadingChange={setUploading} />
+      </div>
       <label className="checkbox">
         <input type="checkbox" checked={form.isActive} onChange={(e) => set("isActive", e.target.checked)} /> Visível na loja
       </label>
@@ -247,8 +273,8 @@ function ProductForm({ initial, productId, onDone }: { initial: ProductInput; pr
         <input type="checkbox" checked={form.isFeatured} onChange={(e) => set("isFeatured", e.target.checked)} /> Destaque na página inicial
       </label>
       <div className="form-actions span-2">
-        <button className="button button-primary" disabled={saving}>
-          {saving ? "Salvando..." : "Salvar produto"}
+        <button className="button button-primary" disabled={saving || uploading}>
+          {saving ? "Salvando..." : uploading ? "Aguarde o envio das imagens..." : "Salvar produto"}
         </button>
         <button type="button" className="button button-outline" onClick={onDone}>
           Cancelar
@@ -327,7 +353,7 @@ function OrdersAdmin() {
                     </div>
                   ))}
                   <div className="mini-line">
-                    <span>Frete</span>
+                    <span>Frete{order.shippingServiceName ? ` · ${order.shippingServiceName}` : ""}</span>
                     <strong>{money(order.shippingAmount)}</strong>
                   </div>
                 </div>
