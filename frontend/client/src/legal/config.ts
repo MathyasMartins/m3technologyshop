@@ -22,6 +22,8 @@ export const LEGAL = {
     supportHours: "Segunda a sexta, das 8h às 18h (exceto feriados)",
   },
 
+
+  
   // Encarregado pelo tratamento de dados pessoais (LGPD art. 41; Resolução CD/ANPD nº 18/2024).
   // Agente de pequeno porte dispensado de indicar encarregado (Resolução CD/ANPD nº 2/2022) deve
   // ainda assim manter um canal de comunicação: nesse caso, use o nome do responsável e o e-mail do canal.
